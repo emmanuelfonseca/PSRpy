@@ -296,7 +296,7 @@ if ('H3' in GridDict and 'H4' in GridDict):
     pdf2D_h3h4 = 0.5 * np.exp(-0.5 * deltachi2_h3h4)
     pdf2D_h3h4_area = np.sum(pdf2D_h3h4)
     pdf2D_h3h4 /= pdf2D_h3h4_area
-    pdf2D_h3h4_interpol = RegularGridInterpolator((h4_1D, h3_1D), pdf2D_h3h4)
+    pdf2D_h3h4_interpol = RegularGridInterpolator((h3_1D, h4_1D), pdf2D_h3h4)
 
     h3_exp = np.linspace(min(h3_1D), max(h3_1D), num=n_iter)
     h4_exp = np.linspace(min(h4_1D), max(h4_1D), num=n_iter)
@@ -310,7 +310,7 @@ if ('H3' in GridDict and 'H4' in GridDict):
             if (h4_new/h3_new > 1):
                 break
             else: 
-                pdf2D_h3h4_exp[l_h3, l_h4] = pdf2D_h3h4_interpol(h4_new, h3_new)
+                pdf2D_h3h4_exp[l_h3, l_h4] = pdf2D_h3h4_interpol((h3_new, h4_new)).item()
 
     pdf2D_h3h4_exp = pdf2D_h3h4_exp / np.max(pdf2D_h3h4_exp) * 0.5
     pdf_H3, pdf_H4 = np.zeros(n_iter), np.zeros(n_iter)
@@ -495,7 +495,7 @@ if ('H3' in GridDict and 'STIG' in GridDict):
 
     pdf2D_h3stig_area = np.sum(pdf2D_h3stig)
     pdf2D_h3stig /= pdf2D_h3stig_area
-    pdf2D_h3stig_interpol = RegularGridInterpolator((stig_1D, h3_1D), pdf2D_h3stig)
+    pdf2D_h3stig_interpol = RegularGridInterpolator((h3_1D, stig_1D), pdf2D_h3stig)
 
     h3_exp = np.linspace(min(h3_1D), max(h3_1D), num=n_iter)
     stig_exp = np.linspace(min(stig_1D), max(stig_1D), num=n_iter)
@@ -506,7 +506,7 @@ if ('H3' in GridDict and 'STIG' in GridDict):
         h3_new = h3_exp[l_h3]
         for l_stig in range(n_iter):
             stig_new = stig_exp[l_stig]
-            pdf2D_h3stig_exp[l_h3, l_stig] = pdf2D_h3stig_interpol(stig_new, h3_new)
+            pdf2D_h3stig_exp[l_h3, l_stig] = pdf2D_h3stig_interpol((h3_new, stig_new)).item()
 
     pdf2D_h3stig_exp = pdf2D_h3stig_exp / np.max(pdf2D_h3stig_exp) * 0.5
     pdf_H3, pdf_STIG = np.zeros(n_iter), np.zeros(n_iter)
@@ -609,7 +609,7 @@ if ('H3' in GridDict and 'STIG' in GridDict):
         min_KOM, max_KOM = np.min(kom_1D), np.max(kom_1D)
         min_STIG, max_STIG = np.min(stig_exp), np.max(stig_exp)
 
-        pdf2D_komstig_int = RegularGridInterpolator((stig_1D, kom_1D), pdf2D_komstig)
+        pdf2D_komstig_int = RegularGridInterpolator((kom_1D, stig_1D), pdf2D_komstig)
         pdf2D_komstig_exp = np.zeros((n_iter, n_iter))
         pdf2D_komcosi_mid = np.zeros((n_iter, n_iter))
 
@@ -619,7 +619,7 @@ if ('H3' in GridDict and 'STIG' in GridDict):
             for m_stig in range(n_iter):
                 stig = stig_exp[m_stig]
                 if (kom > min_KOM and kom < max_KOM and stig > min_STIG and stig < max_STIG):
-                    pdf2D_komstig_exp[l_kom, m_stig] = pdf2D_komstig_int(stig, kom)
+                    pdf2D_komstig_exp[l_kom, m_stig] = pdf2D_komstig_int((kom, stig)).item()
                 else:
                     continue
 
@@ -754,12 +754,12 @@ elif ("M2" in GridDict and "COSI" in GridDict):
             # now compute interolated grids for M2-PX.
             pdf2D_current = np.sum(pdf3D, axis=1)
             pdf2D_current /= np.sum(pdf2D_current)
-            pdf2D_interpol = RegularGridInterpolator((px_1D, m2_1D), pdf2D_current)
+            pdf2D_interpol = RegularGridInterpolator((m2_1D, px_1D), pdf2D_current)
 
             print("Computing 2D PDF for PX/DIST-M2...")
             for idx_px in range(n_iter):
                 for idx_m2 in range(n_iter):
-                    pdf2D_pxm2_exp[idx_m2, idx_px] = pdf2D_interpol(px_exp[idx_px], m2_exp[idx_m2])
+                    pdf2D_pxm2_exp[idx_m2, idx_px] = pdf2D_interpol((m2_exp[idx_m2], px_exp[idx_px])).item()
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
@@ -769,12 +769,12 @@ elif ("M2" in GridDict and "COSI" in GridDict):
             # now compute interolated grids for COSI-PX.
             pdf2D_current = np.sum(pdf3D, axis=0)
             pdf2D_current /= np.sum(pdf2D_current)
-            pdf2D_interpol = RegularGridInterpolator((px_1D, cosi_1D), pdf2D_current)
+            pdf2D_interpol = RegularGridInterpolator((cosi_1D, px_1D), pdf2D_current)
 
             print("Computing 2D PDF for PX/DIST-COSI...")
             for idx_px in range(n_iter):
                 for idx_cosi in range(n_iter):
-                    pdf2D_pxcosi_exp[idx_cosi, idx_px] = pdf2D_interpol(px_exp[idx_px], cosi_exp[idx_cosi])
+                    pdf2D_pxcosi_exp[idx_cosi, idx_px] = pdf2D_interpol((cosi_exp[idx_cosi], px_exp[idx_px])).item()
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
@@ -795,12 +795,12 @@ elif ("M2" in GridDict and "COSI" in GridDict):
             # then I extract the marginalized M1-PX grid and interpolate it.
             pdf2D_current = np.sum(pdf3D_m1cosipx, axis=1)
             pdf2D_current /= np.sum(pdf2D_current)
-            pdf2D_interpol = RegularGridInterpolator((px_1D, m1_1D), pdf2D_current)
+            pdf2D_interpol = RegularGridInterpolator((m1_1D, px_1D), pdf2D_current)
 
             print("Computing 2D PDF for PX-M1...")
             for idx_px in range(n_iter):
                 for idx_m1 in range(n_iter):
-                    pdf2D_pxm1_exp[idx_m1, idx_px] = pdf2D_interpol(px_exp[idx_px], m1_exp[idx_m1])
+                    pdf2D_pxm1_exp[idx_m1, idx_px] = pdf2D_interpol((m1_exp[idx_m1], px_exp[idx_px])).item()
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
@@ -820,7 +820,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
                 for jj in range(len(kom_1D)):
                     pdf2D_m2kom[ii, jj] = np.sum(pdf3D[ii, :, jj])
 
-            pdf2D_interpol = RegularGridInterpolator((cosi_1D, kom_1D), pdf2D_komcosi)
+            pdf2D_interpol = RegularGridInterpolator((kom_1D, cosi_1D), pdf2D_komcosi)
             min_KOM, max_KOM = np.min(kom_1D), np.max(kom_1D)
 
             for x_kom in range(n_iter):
@@ -830,7 +830,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
                 for x_cosi in range(n_iter):
                     cosi = cosi_exp[x_cosi]
                     if (kom > min_KOM and kom < max_KOM and cosi > min_COSI and cosi < max_COSI): 
-                        pdf2D_komcosi_exp[x_kom, x_cosi] = pdf2D_interpol(cosi, kom)
+                        pdf2D_komcosi_exp[x_kom, x_cosi] = pdf2D_interpol((kom, cosi)).item()
                 else:
                     continue
 
@@ -840,7 +840,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
         pdf2D_m2cosi = np.exp(-0.5 * deltachi2_m2cosi_orig)
 
     print("Interpolating probability map...")
-    pdf2D_m2cosi_interpol = RegularGridInterpolator((cosi_1D, m2_1D), pdf2D_m2cosi)
+    pdf2D_m2cosi_interpol = RegularGridInterpolator((m2_1D, cosi_1D), pdf2D_m2cosi)
     print("Computing probability map with higher resolution...")
     
     # now compute high-res m2-cosi map from interpolated grid.
@@ -850,7 +850,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
         for k_cosi in range(len(cosi_exp)):
             cosi = cosi_exp[k_cosi]
             if (m2 > min_M2 and m2 < max_M2 and cosi > min_COSI and cosi < max_COSI):
-                pdf2D_m2cosi_exp[k_m2, k_cosi] = pdf2D_m2cosi_interpol((cosi, m2))
+                pdf2D_m2cosi_exp[k_m2, k_cosi] = pdf2D_m2cosi_interpol((m2, cosi)).item()
             else: 
                 continue
 
