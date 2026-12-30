@@ -6,6 +6,7 @@ from matplotlib.font_manager import FontProperties
 from matplotlib import gridspec
 import matplotlib.pyplot as plt
 import PSRpy.orbit as orb
+from PSRpy.stats import project_shapiro_masses
 import numpy as np
 import argparse
 import pickle
@@ -103,54 +104,12 @@ def compute_credible_interval(coordinate, pdf):
 
     return intervals
 
-def compute_pdf2D_m1cosi(cosi_vals, m2_vals, m1_vals, m1_bins, mass_function, pdf2D_m2cosi):
-    """
-    Computes and interpolates a grid of M1-COSI from an input M2-COSI probability 
-    density function.
-    """
-
-    # define some key variables and date structures.
-    n_iter = len(cosi_vals)
-    m1_bin_halfstep = (m1_bins[1] - m1_bins[0]) / 2
-    pdf2D_m1cosi_mid = np.zeros((n_iter, n_iter))
-    pdf2D_m1cosi_exp = np.zeros((n_iter, n_iter))
-
-    # first, compute the "raw" M1-COSI grid.
-    for x_cosi in range(n_iter):
-        cosi = cosi_vals[x_cosi]
-        sini = np.sqrt(1 - cosi**2)
-        m1_row = np.sqrt((m2_vals * sini)**3 / mass_function) - m2_vals
-        inds = np.digitize(m1_row, m1_bins) - 1
-        inds_uniq = np.unique(inds)
-
-        for idx in inds_uniq:
-            if (idx >= 0 and idx < n_iter):
-                m1_idx_good = np.where(idx == inds)
-                m1_bin = m1_row[m1_idx_good]
-                m2_bin = m2_vals[m1_idx_good]
-                mtot_bin = m1_bin + m2_bin
-                jacobian = np.fabs(1 / (3 * m2_bin**2 * sini**3 / 2 / mf / mtot_bin - 1))
-                pdf2D_m1cosi_mid[idx, x_cosi] = np.mean(pdf2D_m2cosi[m1_idx_good, x_cosi] * jacobian)
-
-    # next, interpolate the raw M1-COSI grid in order to smooth the PDF in case 
-    # certain bins artificially have 0 probability density
-    for l_x in range(n_iter):
-        m1_slice = pdf2D_m1cosi_mid[:, l_x]
-        idx_good = np.where(m1_slice != 0)
-        m1_slice_good = m1_slice[idx_good]
-        n_good = len(m1_slice_good)
-
-        if (n_good > 1 and n_good < n_iter):
-            m1_1D_good = m1_vals[idx_good]
-            m1_slice_interpol = interp1d(m1_1D_good, m1_slice_good, bounds_error=False, fill_value=0)
-            min_m1_slice, max_m1_slice = min(m1_vals[idx_good]), max(m1_vals[idx_good])
-            m1_1D_new = np.arange(min_m1_slice, max_m1_slice, m1_bin_halfstep*2)
-            pdf2D_m1cosi_exp[np.digitize(m1_1D_new, m1_bins)-1, l_x] = m1_slice_interpol(m1_1D_new)
-
-    # delete intermediate, pre-interpolated grid from memory.
-    del pdf2D_m1cosi_mid
-
-    return pdf2D_m1cosi_exp
+def normalized(pdf, name):
+    """Reject empty windows before computing PDFs or credible intervals."""
+    total = pdf.sum()
+    if not np.isfinite(total) or total <= 0:
+        parser.error(f"No finite probability in the selected {name} range.")
+    return pdf / total
 
 pin = open(infile[0], "rb")
 GridDict = pickle.load(pin)
@@ -265,11 +224,6 @@ px_exp = np.linspace(px_lo, px_hi, num=n_iter)
 dist_exp = np.linspace(dist_lo, dist_hi, num=n_iter)
 pdf2D_m2cosi_exp   = np.zeros((n_iter, n_iter))
 pdf2D_m2cosi_orig  = np.zeros((n_iter, n_iter))
-pdf2D_m2m1_mid     = np.zeros((n_iter, n_iter))
-pdf2D_m2m1_exp     = np.zeros((n_iter, n_iter))
-pdf2D_m1cosi_mid   = np.zeros((n_iter, n_iter))
-pdf2D_m1cosi_exp   = np.zeros((n_iter, n_iter))
-pdf2D_m1cosi_orig  = np.zeros((n_iter, n_iter))
 pdf2D_komcosi_exp  = np.zeros((n_iter, n_iter))
 pdf2D_komstig_exp  = np.zeros((n_iter, n_iter))
 pdf2D_pxm1_exp     = np.zeros((n_iter, n_iter))
@@ -749,7 +703,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
             pdf_px_orig /= np.sum(pdf_px_orig)
             pdf_px_interp = interp1d(px_1D, pdf_px_orig)
             pdf_px = pdf_px_interp(px_exp)
-            pdf_px /= np.sum(pdf_px)
+            pdf_px = normalized(pdf_px, "PX/DIST")
 
             # now compute interolated grids for M2-PX.
             pdf2D_current = np.sum(pdf3D, axis=1)
@@ -763,7 +717,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
-            pdf2D_pxm2_exp /= np.sum(pdf2D_pxm2_exp)
+            pdf2D_pxm2_exp = normalized(pdf2D_pxm2_exp, "PX/DIST-M2")
             pdf2D_pxm2_exp = np.transpose(pdf2D_pxm2_exp)
 
             # now compute interolated grids for COSI-PX.
@@ -778,23 +732,26 @@ elif ("M2" in GridDict and "COSI" in GridDict):
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
-            pdf2D_pxcosi_exp /= np.sum(pdf2D_pxcosi_exp)
+            pdf2D_pxcosi_exp = normalized(pdf2D_pxcosi_exp, "PX/DIST-COSI")
             pdf2D_pxcosi_exp = np.transpose(pdf2D_pxcosi_exp)
 
-            # finally, compute interpolated grids for M1-PX.
-            # currently, I first transform each M2-COSI grid at a given PX bin.
-            pdf3D_m1cosipx = np.zeros(pdf3D.shape) 
-            m1_bin_halfstep_orig = (m1_1D[1] - m1_1D[0]) / 2
-            m1_bins_orig = np.linspace(m1_1D[0] - m1_bin_halfstep_orig, m1_1D[-1] + m1_bin_halfstep_orig, num=len(m1_1D)+1)
-
+            # Preserve relative slice weights until the entire M1-PX map is built.
             print("Computing 3D PDF for M1-COSI-PX/DIST...")
+            pdf2D_current = np.zeros((len(m1_1D), len(px_1D)))
+            excluded_px = 0.0
             for idx_px in range(len(px_1D)):
-                pdf2D_current = pdf3D[:, :, idx_px]
-                pdf3D_m1cosipx[:, :, idx_px] = compute_pdf2D_m1cosi(cosi_1D, m2_1D, m1_1D, m1_bins_orig, mf, pdf2D_current)
+                try:
+                    _, m1cosi, excluded_slice = project_shapiro_masses(
+                        m1_1D, m2_1D, cosi_1D, mf, pdf3D[:, :, idx_px]
+                    )
+                except ValueError as exc:
+                    parser.error(str(exc))
+                pdf2D_current[:, idx_px] = m1cosi.sum(axis=1)
+                excluded_px += pdf_px_orig[idx_px] * excluded_slice
+            if excluded_px > 1e-6:
+                print(f"WARNING: --M1 bin edges exclude {excluded_px:.12g} of the "
+                      "probability on the original PX/DIST grid.")
 
-            # then I extract the marginalized M1-PX grid and interpolate it.
-            pdf2D_current = np.sum(pdf3D_m1cosipx, axis=1)
-            pdf2D_current /= np.sum(pdf2D_current)
             pdf2D_interpol = RegularGridInterpolator((m1_1D, px_1D), pdf2D_current)
 
             print("Computing 2D PDF for PX-M1...")
@@ -804,7 +761,7 @@ elif ("M2" in GridDict and "COSI" in GridDict):
 
             # normalize and transpose (the latter for being consistent 
             # with variable nomenclature).
-            pdf2D_pxm1_exp /= np.sum(pdf2D_pxm1_exp)
+            pdf2D_pxm1_exp = normalized(pdf2D_pxm1_exp, "PX/DIST-M1")
             pdf2D_pxm1_exp = np.transpose(pdf2D_pxm1_exp)
 
         elif ('THETA' in GridDict):
@@ -879,114 +836,31 @@ if all(incl_priorint):
     plt.savefig("test2.jpg", dpi=250)
     #sys.exit()
 
-area_m2cosi = np.sum(pdf2D_m2cosi_exp)
-max_m2cosi = np.max(pdf2D_m2cosi_exp)
-pdf2D_m2cosi_exp = pdf2D_m2cosi_exp / max_m2cosi * 0.5 
+if not np.any(pdf2D_m2cosi_exp):
+    parser.error("No probability in the selected --M2 and --COSI ranges.")
 
-print("Computing high-resolution grid in m2-m1...")
-m1_bin_halfstep = (m1_exp[1] - m1_exp[0]) / 2
-m1_bin_loedge = m1_exp[0] - m1_bin_halfstep
-m1_bin_hiedge = m1_exp[len(m1_exp)-1] + m1_bin_halfstep
+print("Computing high-resolution M2-M1 and M1-COSI grids...")
+try:
+    pdf2D_m2m1_exp, pdf2D_m1cosi_exp, excluded = project_shapiro_masses(
+        m1_exp, m2_exp, cosi_exp, mf, pdf2D_m2cosi_exp
+    )
+except ValueError as exc:
+    parser.error(str(exc))
+if excluded > 1e-6:
+    print(f"WARNING: --M1 bin edges exclude {excluded:.12g} of the input probability. "
+          "M1 is conditional on the retained range. M2 and COSI remain unconditional.")
 
-m1_exp_bins = np.linspace(m1_bin_loedge, m1_bin_hiedge, num=(n_iter+1))
-sini_row = np.sqrt(1 - cosi_exp**2)
-tani_row = sini_row / cosi_exp
+# Marginalize before applying the peak normalization used by the plots.
+pdf_M1 = normalized(pdf2D_m2m1_exp.sum(axis=0), "M1")
+pdf_M1_m1cosi = normalized(pdf2D_m1cosi_exp.sum(axis=1), "M1")
+pdf_M2 = normalized(pdf2D_m2cosi_exp.sum(axis=1), "M2")
+pdf_cosi = normalized(pdf2D_m2cosi_exp.sum(axis=0), "COSI")
+for plane in (pdf2D_m2cosi_exp, pdf2D_m2m1_exp, pdf2D_m1cosi_exp):
+    plane /= plane.max()
+    plane *= 0.5
 
-# the following for-loops convert the M2-COSI map.
-
-for j_m2 in range(len(m2_exp)):
-    m2 = m2_exp[j_m2]
-    m1_row = np.sqrt((m2 * sini_row)**3 / mf) - m2
-    inds = np.digitize(m1_row, m1_exp_bins)-1
-    inds_uniq = np.unique(inds)
-    # loop over bin indices; this is needed if grid row covers more than one M1 bin.
-    for idx in inds_uniq:
-        if (idx >= 0 and idx < n_iter):
-            m1_idx_good = np.where(idx == inds) 
-            m1_bin = m1_row[m1_idx_good]
-            tani_bin = tani_row[m1_idx_good]
-            jacobian = np.fabs(2*mf/3 * tani_bin * (1 + m1_bin/m2) * (mf * (m1_bin + m2)**2)**(-2./3.))
-            pdf2D_m2m1_mid[j_m2, idx] = np.mean(pdf2D_m2cosi_exp[j_m2, m1_idx_good] * jacobian)
-
-# compute M1-COSI grid as well, since the M1 probability is less smeared out
-# in this space.
-
-print("Computing high-resolution grid in m1-cosi...")
-
-for x_cosi in range(n_iter):
-    cosi = cosi_exp[x_cosi]
-    sini = np.sqrt(1 - cosi**2)
-    m1_row = np.sqrt((m2_exp * sini)**3 / mf) - m2_exp
-    inds = np.digitize(m1_row, m1_exp_bins) - 1
-    inds_uniq = np.unique(inds)
-    for idx in inds_uniq:
-        if (idx >= 0 and idx < n_iter):
-            m1_idx_good = np.where(idx == inds)
-            m1_bin = m1_row[m1_idx_good]
-            m2_bin = m2_exp[m1_idx_good]
-            mtot_bin = m1_bin + m2_bin
-            jacobian = np.fabs(1 / (3 * m2_bin**2 * sini**3 / 2 / mf / mtot_bin - 1))
-            pdf2D_m1cosi_mid[idx, x_cosi] = np.mean(pdf2D_m2cosi_exp[m1_idx_good, x_cosi] * jacobian)
-
-# interpolate both computed grids in case there are points that 
-# should have probability but don't due to finite bin widths.
-
-print("Interpolating both grids...")
-
-for o_m2 in range(n_iter):
-    m2m1_slice = pdf2D_m2m1_mid[o_m2, :]
-    idx_good = np.where(m2m1_slice != 0)
-    n_good = len(m2m1_slice[idx_good])
-    if (n_good > 1 and n_good < n_iter):
-        min_m1_slice, max_m1_slice = min(m1_exp[idx_good]), max(m1_exp[idx_good])
-        n_steps = int((max_m1_slice - min_m1_slice) / m1_bin_halfstep / 2)
-        m1_exp_new = np.arange(min_m1_slice, max_m1_slice, m1_bin_halfstep*2)
-        m2m1_slice_interpol = interp1d(m1_exp[idx_good], m2m1_slice[idx_good], bounds_error=False, fill_value=0.)
-        pdf2D_m2m1_exp[o_m2, np.digitize(m1_exp_new, m1_exp_bins)-1] = m2m1_slice_interpol(m1_exp_new)
-    else:
-        pdf2D_m2m1_exp[o_m2, :] = pdf2D_m2m1_mid[o_m2, :]
-
-max_m2m1 = np.max(pdf2D_m2m1_exp)
-pdf2D_m2m1_exp = pdf2D_m2m1_exp / max_m2m1 * 0.5
-
-for l_x in range(n_iter):
-    m1_slice = pdf2D_m1cosi_mid[:, l_x]
-    idx_good = np.where(m1_slice != 0)
-    m1_slice_good = m1_slice[idx_good]
-    n_good = len(m1_slice_good)
-    if (n_good > 1 and n_good < n_iter):
-        m1_1D_good = m1_exp[idx_good]
-        m1_slice_interpol = interp1d(m1_1D_good, m1_slice_good, bounds_error=False, fill_value=0)
-        min_m1_slice, max_m1_slice = min(m1_exp[idx_good]), max(m1_exp[idx_good])
-        m1_1D_new = np.arange(min_m1_slice, max_m1_slice, m1_bin_halfstep*2)
-        pdf2D_m1cosi_exp[np.digitize(m1_1D_new, m1_exp_bins)-1, l_x] = m1_slice_interpol(m1_1D_new)
-
-pdf2D_m1cosi_exp = compute_pdf2D_m1cosi(cosi_exp, m2_exp, m1_exp, m1_exp_bins, mf, pdf2D_m2cosi_exp)
-
-max_m1cosi = np.max(pdf2D_m1cosi_exp)
-pdf2D_m1cosi_exp = pdf2D_m1cosi_exp / max_m1cosi * 0.5
-
-pdf_M1, pdf_M2, pdf_cosi = [], [], []
-pdf_M1_m1cosi = []
-pdf_KOM = []
-
-# compute 1D PDFs and normalize to have unit area.
-for elem in range(n_iter):
-    pdf_M2.append(sum(pdf2D_m2cosi_exp[elem, :]))
-    pdf_cosi.append(sum(pdf2D_m2cosi_exp[:, elem]))
-    pdf_M1.append(sum(pdf2D_m2m1_exp[:, elem]))
-    pdf_M1_m1cosi.append(sum(pdf2D_m1cosi_exp[elem, :]))
-    if ('THETA' in GridDict):
-        pdf_KOM.append(sum(pdf2D_komcosi_exp[elem, :]))
-
-pdf_M1 = np.array(pdf_M1)
-pdf_M1 /= np.sum(pdf_M1)
-pdf_M1_m1cosi = np.array(pdf_M1_m1cosi)
-pdf_M1_m1cosi /= np.sum(pdf_M1_m1cosi)
-pdf_M2 = np.array(pdf_M2)
-pdf_M2 /= np.sum(pdf_M2)
-pdf_cosi = np.array(pdf_cosi)
-pdf_cosi /= np.sum(pdf_cosi)
+if 'THETA' in GridDict:
+    pdf_KOM = pdf2D_komcosi_exp.sum(axis=1)
 
 npanels = 2
 width   = 12
@@ -996,7 +870,6 @@ if ('THETA' in GridDict):
     npanels = 3
     width = 15
     ratios = [3, 3, 3, 1]
-    pdf_KOM = np.array(pdf_KOM)
     pdf_KOM /= np.sum(pdf_KOM)
 
 # the following commented bit was for creating tinted plots that 
